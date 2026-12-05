@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Case Drop",
   "short_name": "Case Drop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A just-for-fun CS2-style case opening simulator by w8eyzzz. Fake coins, fake items. No real money, no trading, no network calls.",
   "homepage_url": "https://github.com/nexus-ygk",
   "permissions": [

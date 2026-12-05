@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const CD = require('./data.js');
+const ART = require('./art.js');
 
 let pass = 0;
 let fail = 0;
@@ -192,10 +193,142 @@ test('simulated average value within 15% of analytic EV (Higanbana, 100k)', () =
   return 'avg ' + avg.toFixed(2) + ' vs EV ' + ev.toFixed(2);
 });
 
+
+// ---------- art & finishes (v1.1) ----------
+const allSkins = [];
+CD.CASES.forEach((c) => CD.RARITIES.forEach((r) => c.skins[r.id].forEach((sk) => allSkins.push({ c, r, sk }))));
+const HEX = /^#[0-9a-f]{6}$/i;
+
+test('every skin defines finish params (known pattern, 3 hex colours, sane scale/angle)', () => {
+  allSkins.forEach(({ sk }) => {
+    const f = sk.finish, key = sk.weapon + ' | ' + sk.name;
+    assert(f && typeof f === 'object', 'no finish for ' + key);
+    assert(CD.FINISH_PATTERNS.includes(f.pattern), 'unknown pattern ' + f.pattern + ' on ' + key);
+    assert(typeof ART.PATTERNS[f.pattern] === 'function', 'art.js has no generator for ' + f.pattern);
+    assert(Array.isArray(f.colors) && f.colors.length === 3 && f.colors.every((x) => HEX.test(x)), 'bad colours on ' + key);
+    if (f.accent != null) assert(HEX.test(f.accent), 'bad accent on ' + key);
+    assert(f.scale > 0 && f.scale <= 3, 'bad scale on ' + key);
+    assert(Number.isFinite(f.angle), 'bad angle on ' + key);
+  });
+  return allSkins.length + ' skins';
+});
+
+test('every skin finish is unique (pattern + colours + params)', () => {
+  const seen = new Map();
+  allSkins.forEach(({ sk }) => {
+    const sig = JSON.stringify(sk.finish);
+    assert(!seen.has(sig), sk.name + ' has the same finish as ' + seen.get(sig));
+    seen.set(sig, sk.name);
+  });
+});
+
+test('every finish pattern is used by at least one skin', () => {
+  const used = new Set(allSkins.map(({ sk }) => sk.finish.pattern));
+  CD.FINISH_PATTERNS.forEach((p) => assert(used.has(p), 'unused pattern ' + p));
+  return used.size + ' patterns';
+});
+
+test('silhouettes exist for all 21 weapon types', () => {
+  const want = ['AK-47', 'M4A4', 'M4A1-S', 'AWP', 'Desert Eagle', 'USP-S', 'Glock-18', 'P250', 'MP9', 'MAC-10', 'P90', 'UMP-45',
+    'Galil AR', 'FAMAS', 'SSG 08', 'Nova', 'Karambit', 'Butterfly Knife', 'Bayonet', 'M9 Bayonet', 'Gloves'];
+  want.forEach((w) => {
+    const W = ART.WEAPONS[w];
+    assert(W, 'missing silhouette ' + w);
+    assert(W.p.length + W.a.length > 0, w + ' has no painted parts');
+    [].concat(W.p, W.a, W.m, W.d).forEach((d) => assert(/^M[\d\s.,MLQACZHVlqaczhv-]+$/.test(d) && !/NaN/.test(d), w + ' bad path ' + d));
+  });
+  return want.length + ' silhouettes';
+});
+
+test('every weapon used in a case has its own silhouette (no fallback)', () => {
+  allSkins.forEach(({ sk }) => {
+    const bare = sk.weapon.replace(/^★\s*/, '');
+    const key = ART.weaponKey(sk.weapon);
+    assert(ART.WEAPONS[key], 'no art for ' + sk.weapon);
+    assert(key === bare || (sk.kind === 'glove' && key === 'Gloves'), sk.weapon + ' falls back to ' + key);
+  });
+});
+
+test('every skin renders to valid SVG at FN, FT and BS (no NaN/undefined, ids resolve)', () => {
+  let n = 0;
+  allSkins.forEach(({ c, r, sk }) => {
+    [0.01, 0.25, 0.9, null].forEach((fl) => {
+      const svg = ART.toString(ART.render({ caseId: c.id, rarity: r.id, weapon: sk.weapon, name: sk.name }, { finish: sk.finish, float: fl, seed: 'abc' }));
+      assert(svg.startsWith('<svg') && svg.endsWith('</svg>'), 'not an svg');
+      assert(!/NaN|undefined|Infinity/.test(svg), sk.name + ' has NaN/undefined at float ' + fl);
+      const ids = [...svg.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+      assert(new Set(ids).size === ids.length, 'duplicate ids in ' + sk.name);
+      [...svg.matchAll(/url\(#([^)]+)\)|href="#([^"]+)"/g)].forEach((m) => {
+        const ref = m[1] || m[2];
+        assert(ids.includes(ref), sk.name + ' references missing #' + ref);
+      });
+      n++;
+    });
+  });
+  return n + ' renders';
+});
+
+test('wear overlay gets grungier as float rises', () => {
+  const { sk } = allSkins.find((x) => x.sk.name === 'Red Lily');
+  const meta = (fl) => ART.render({ weapon: sk.weapon, name: sk.name }, { finish: sk.finish, float: fl, seed: 1 }).meta.wear;
+  const fn = meta(0.01), ft = meta(0.25), ww = meta(0.42), bs = meta(0.95);
+  assert(fn.chips === 0 && fn.scratches === 0, 'FN should be clean');
+  assert(ft.scratches < ww.scratches && ww.scratches < bs.scratches, 'scratches not increasing');
+  assert(bs.chips === 1, 'BS should have paint chips');
+  // threshold for chips drops (more coverage) as float rises
+  const thr = (fl) => +/feFuncA[^>]*intercept="(-?[\d.]+)"/.exec(ART.toString(ART.render({ weapon: sk.weapon, name: sk.name }, { finish: sk.finish, float: fl, seed: 1 })))[1];
+  assert(thr(0.95) > thr(0.25), 'chip coverage does not grow');
+  return 'scratches FT ' + ft.scratches + ' → BS ' + bs.scratches;
+});
+
+test('renders are deterministic per seed and vary between seeds', () => {
+  const { sk } = allSkins.find((x) => x.sk.name === 'Ash Garden');
+  const norm = (s) => s.replace(/cda[0-9a-z]+_/g, 'ID_');
+  const a = norm(ART.toString(ART.render({ weapon: sk.weapon, name: sk.name }, { finish: sk.finish, seed: 'x' })));
+  const b = norm(ART.toString(ART.render({ weapon: sk.weapon, name: sk.name }, { finish: sk.finish, seed: 'x' })));
+  const c = norm(ART.toString(ART.render({ weapon: sk.weapon, name: sk.name }, { finish: sk.finish, seed: 'y' })));
+  assert(a === b, 'same seed differs');
+  assert(a !== c, 'different seeds identical');
+});
+
+test('v1.0 saved items still get art and a finish', () => {
+  const legacy = [
+    { caseId: 'higanbana', weapon: 'Five-SeveN', name: 'Bamboo Rain' },
+    { caseId: 'neon-breach', weapon: '★ Talon Knife', name: 'Blacklight' },
+    { caseId: 'nexus', weapon: 'R8 Revolver', name: 'Ping' },
+    { caseId: 'gone', weapon: 'Mystery Gun', name: 'Whatever' }
+  ];
+  legacy.forEach((it) => {
+    const f = CD.finishFor(it);
+    assert(f && CD.FINISH_PATTERNS.includes(f.pattern) && f.colors.every((x) => HEX.test(x)), 'no finish for ' + it.weapon);
+    assert(ART.WEAPONS[ART.weaponKey(it.weapon)], 'no silhouette for ' + it.weapon);
+    assert(!/NaN|undefined/.test(ART.toString(ART.render(it, { finish: f, float: 0.5 }))), 'bad render ' + it.weapon);
+  });
+  assert(CD.finishFor(legacy[0]).pattern === 'ink', 'Bamboo Rain should map by name');
+});
+
+test('every case has an emblem and colours for its crate', () => {
+  CD.CASES.forEach((c) => {
+    assert(HEX.test(c.color) && HEX.test(c.accent) && HEX.test(c.dark), c.id + ' colours');
+    const e = ART.toString(ART.emblem(c.emblem, c.color, c.accent));
+    assert(e.startsWith('<svg') && !/NaN|undefined/.test(e), c.id + ' emblem');
+  });
+});
+
+test('popup loads data.js, art.js, popup.js in order and shows v' + require('./manifest.json').version, () => {
+  const html = fs.readFileSync(path.join(__dirname, 'popup.html'), 'utf8');
+  const i1 = html.indexOf('src="data.js"'), i2 = html.indexOf('src="art.js"'), i3 = html.indexOf('src="popup.js"');
+  assert(i1 > 0 && i2 > i1 && i3 > i2, 'script order');
+  assert(!/<script>|\son[a-z]+\s*=/i.test(html), 'inline script or handler (blocked by MV3 CSP)');
+  const v = require('./manifest.json').version;
+  assert(v === '1.1.0', 'manifest version ' + v);
+  assert((html.match(/v1\.1\.0/g) || []).length >= 2, 'version missing from footer/about');
+});
+
 // ---------- safety: no network, no remote code ----------
 test('no network APIs or remote URLs in extension JS/HTML', () => {
-  const files = ['popup.js', 'data.js', 'popup.html'];
-  const bad = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /sendBeacon/, /EventSource/, /\beval\s*\(/, /new Function\s*\(/, /src=["']https?:/i, /href=["']https?:/i];
+  const files = ['popup.js', 'data.js', 'art.js', 'popup.html', 'popup.css'];
+  const bad = [/\bfetch\s*\(/, /XMLHttpRequest/, /WebSocket/, /sendBeacon/, /EventSource/, /\beval\s*\(/, /new Function\s*\(/, /src=["']https?:/i, /href=["']https?:/i, /url\(\s*["']?https?:/i, /@import/i];
   files.forEach((f) => {
     const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
     bad.forEach((re) => assert(!re.test(src), f + ' matches ' + re));

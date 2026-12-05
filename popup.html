@@ -2,98 +2,146 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=400">
   <title>Case Drop</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+  <!-- directional motion blur used by the reel while it moves fast -->
+  <svg class="defs-only" aria-hidden="true" width="0" height="0">
+    <filter id="mblur" x="-5%" y="0" width="110%" height="100%"><feGaussianBlur id="mblurStd" stdDeviation="0 0"/></filter>
+  </svg>
+
   <header class="top">
     <div class="brand">
-      <span class="logo" aria-hidden="true"></span>
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="lgF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4a62"/><stop offset="1" stop-color="#8e0a20"/></linearGradient>
+          <linearGradient id="lgT" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff7d8e"/><stop offset="1" stop-color="#c8102e"/></linearGradient>
+        </defs>
+        <path d="M4 11 L16 6 L28 11 L16 16 Z" fill="url(#lgT)"/>
+        <path d="M4 11 L16 16 L16 29 L4 24 Z" fill="url(#lgF)"/>
+        <path d="M28 11 L16 16 L16 29 L28 24 Z" fill="#6d0718"/>
+        <path d="M4 15 L16 20 L28 15" fill="none" stroke="#14050a" stroke-width="1.6"/>
+        <circle cx="10" cy="20" r="1.6" fill="#ffd6dc"/>
+      </svg>
       <div>
         <h1>Case Drop</h1>
         <small>by w8eyzzz</small>
       </div>
     </div>
-    <div class="wallet" title="Fake coins. Not real money.">
+    <div class="wallet" id="wallet" title="Fake coins. Not real money.">
       <span class="coin" aria-hidden="true"></span>
-      <span id="coins">0</span>
+      <span id="coins" class="num">0</span>
     </div>
   </header>
 
   <nav class="tabs" role="tablist">
-    <button class="tab-btn active" data-tab="cases" role="tab">Cases</button>
-    <button class="tab-btn" data-tab="inventory" role="tab">Inventory</button>
-    <button class="tab-btn" data-tab="stats" role="tab">Stats</button>
-    <button class="tab-btn" data-tab="settings" role="tab">Settings</button>
+    <button class="tab-btn active" data-tab="cases" role="tab">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-4 9 4v9l-9 4-9-4z M3 8l9 4 9-4 M12 12v9"/></svg><span>Cases</span>
+    </button>
+    <button class="tab-btn" data-tab="inventory" role="tab">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"/></svg><span>Inventory</span><b id="invBadge" class="badge">0</b>
+    </button>
+    <button class="tab-btn" data-tab="stats" role="tab">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"/></svg><span>Stats</span>
+    </button>
+    <button class="tab-btn" data-tab="settings" role="tab">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1"/></svg><span>Settings</span>
+    </button>
   </nav>
 
   <main>
+    <!-- ================= CASES ================= -->
     <section id="tab-cases" class="tab active">
       <div id="caseList" class="case-list"></div>
-      <p id="caseTagline" class="tagline"></p>
 
-      <div class="reel-wrap" id="reelWrap">
-        <div class="reel" id="reel"></div>
-        <div class="reel-marker" aria-hidden="true"></div>
+      <div class="stage" id="stage">
+        <div class="stage-crate" id="stageCrate"></div>
+        <div class="burst" id="burst" aria-hidden="true"></div>
+        <div class="reel-wrap" id="reelWrap">
+          <div class="reel" id="reel"></div>
+          <div class="reel-marker" aria-hidden="true"></div>
+        </div>
+        <p id="caseTagline" class="tagline"></p>
       </div>
 
       <div class="actions">
-        <button id="openBtn" class="btn primary">Open</button>
+        <button id="openBtn" class="btn primary big">Open</button>
         <button id="dailyBtn" class="btn ghost">Daily +250</button>
       </div>
-      <p id="msg" class="msg" aria-live="polite"></p>
 
-      <h3 class="section-title">Contents</h3>
+      <div class="section-head">
+        <h3>Case contents</h3>
+        <span id="evLine" class="muted num"></span>
+      </div>
+      <div id="oddsBar" class="odds-bar" aria-hidden="true"></div>
       <div id="contents" class="contents"></div>
-      <div id="odds" class="odds"></div>
     </section>
 
+    <!-- ================= INVENTORY ================= -->
     <section id="tab-inventory" class="tab">
-      <div class="bar">
-        <label>Sort
-          <select id="sortSel">
+      <div class="inv-head">
+        <div>
+          <div class="muted small" id="invCount">0 items</div>
+          <div class="inv-total num"><span id="invTotal">0</span> <span class="coin sm" aria-hidden="true"></span></div>
+        </div>
+        <label class="sort">
+          <select id="sortSel" aria-label="Sort">
             <option value="new">Newest</option>
             <option value="old">Oldest</option>
-            <option value="valueDesc">Value: high to low</option>
-            <option value="valueAsc">Value: low to high</option>
+            <option value="valueDesc">Value ↓</option>
+            <option value="valueAsc">Value ↑</option>
             <option value="rarity">Rarity</option>
             <option value="name">Name</option>
           </select>
         </label>
-        <span>Total <b id="invTotal">0</b> <span class="coin sm" aria-hidden="true"></span></span>
       </div>
-      <div class="bar">
-        <span id="invCount" class="muted"></span>
+      <div id="filterChips" class="chips" role="group" aria-label="Filter by rarity"></div>
+      <div id="invList" class="inv-grid"></div>
+      <div class="inv-foot">
         <button id="sellMilspecBtn" class="btn small ghost">Sell all Mil-Spec</button>
       </div>
-      <div id="invList" class="inv-list"></div>
     </section>
 
+    <!-- ================= STATS ================= -->
     <section id="tab-stats" class="tab">
       <div id="statsBox"></div>
     </section>
 
+    <!-- ================= SETTINGS ================= -->
     <section id="tab-settings" class="tab">
-      <label class="row"><input type="checkbox" id="soundChk"> Tick sound while spinning</label>
-      <label class="row"><input type="checkbox" id="quickChk"> Quick spin (2s)</label>
-      <div class="row space">
-        <span class="muted">Wipe coins, inventory and stats.</span>
+      <label class="set-row">
+        <span><b>Sounds</b><small>Reel ticks and reveal chimes (WebAudio)</small></span>
+        <input type="checkbox" id="soundChk" class="switch">
+      </label>
+      <label class="set-row">
+        <span><b>Quick spin</b><small>2-second reel, shorter crate animation</small></span>
+        <input type="checkbox" id="quickChk" class="switch">
+      </label>
+      <div class="set-row">
+        <span><b>Reset</b><small>Wipe coins, inventory and stats</small></span>
         <button id="resetBtn" class="btn small danger">Reset</button>
       </div>
       <div class="about">
-        <p><b>Case Drop</b> v1.0.0 · by w8eyzzz · <span class="mono">github.com/nexus-ygk</span></p>
-        <p class="muted">A just-for-fun case opening simulator. Coins are fake, items are fake, nothing can be bought, sold for real, traded or withdrawn. No network calls. All art is drawn in CSS/SVG. Not affiliated with Valve or Counter-Strike.</p>
+        <p><b>Case Drop</b> <span class="num">v1.1.0</span> · by w8eyzzz · <span class="mono">github.com/nexus-ygk</span></p>
+        <p class="disclaimer"><b>Simulator only.</b> Coins are fake, items are fake. Nothing can be bought, sold for real, traded or withdrawn. No network calls. All art is drawn in code (CSS and inline SVG). Case and skin names are made up. Not affiliated with Valve or Counter-Strike.</p>
       </div>
     </section>
   </main>
 
-  <div id="reveal" class="reveal hidden" role="dialog" aria-modal="true">
+  <div id="reveal" class="reveal hidden" role="dialog" aria-modal="true" aria-label="Item">
     <div id="revealCard" class="reveal-card"></div>
   </div>
 
-  <footer class="foot">Simulator only. No real money or items.</footer>
+  <div id="flash" class="flash" aria-hidden="true"></div>
+  <canvas id="fx" class="fx" aria-hidden="true"></canvas>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <footer class="foot">Case Drop <span class="num">v1.1.0</span> · Simulator only. No real money or items.</footer>
 
   <script src="data.js"></script>
+  <script src="art.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
